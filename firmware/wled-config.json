@@ -1,0 +1,26 @@
+{
+  "hw": {
+    "led": {
+      "total": 110,
+      "maxpwr": 3500,
+      "ins": [
+        {
+          "start": 0,
+          "len": 110,
+          "pin": [3],
+          "type": 22,
+          "order": 0,
+          "rev": false,
+          "skip": 0,
+          "ledma": 55,
+          "maxpwr": 3500
+        }
+      ]
+    }
+  },
+  "if": {
+    "live": {
+      "en": true
+    }
+  }
+}
