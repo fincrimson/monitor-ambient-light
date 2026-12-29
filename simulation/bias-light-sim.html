@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bias light preview</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday maker project, calm and exact
+   IDEA the dark room after the build is done, plus the datasheet you'd tape inside the desk drawer
+   PICTURE a lit monitor on a night wall, each WS2812B throwing its own pool of colour
+   COLOUR fixed night palette: wall #0c0d12, ink #e9ebf2, cobalt #3d6bff accent, LED colours carry the rest
+   TYPE Space Grotesk 600 + Inter
+   LAYOUT stage full width under a modest title; below it controls, side view and strip map in three columns, stacked on phones */
+:root{color-scheme:dark;--bg:#0a0b0f;--wall:#0c0d12;--panel:#13151c;--line:#262a36;--ink:#e9ebf2;--mute:#9aa0b2;--acc:#3d6bff;--warn:#ff8a5c}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink)}
+body{font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Space Grotesk",Inter,sans-serif;font-weight:600;letter-spacing:-.02em;line-height:1.05;margin:0}
+h1{font-size:clamp(28px,4vw,40px);text-wrap:balance}
+h2{font-size:19px;margin-bottom:10px}
+header{padding:22px max(4vw,16px) 14px;display:flex;flex-wrap:wrap;gap:8px 28px;align-items:end;justify-content:space-between}
+header p{margin:6px 0 0;color:var(--mute);max-width:62ch}
+.stats{display:flex;flex-wrap:wrap;gap:6px 22px;font-size:14px;color:var(--mute)}
+.stats b{display:block;color:var(--ink);font:600 22px "Space Grotesk",sans-serif;white-space:nowrap}
+.stats .warn b{color:var(--warn)}
+.stage{position:relative;height:min(58vw,72svh);min-height:300px;background:var(--wall)}
+.stage canvas,.fig canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.scenes{display:flex;flex-wrap:wrap;gap:8px;padding:14px max(4vw,16px);border-bottom:1px solid var(--line)}
+.scenes button,.btn{font:500 15px Inter,sans-serif;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:22px;min-height:44px;padding:0 18px;cursor:pointer}
+.scenes button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+button:focus-visible,input:focus-visible{outline:2px solid #9db4ff;outline-offset:2px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr) minmax(0,1.1fr);gap:18px;padding:20px max(4vw,16px) 32px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+.card p{margin:8px 0 0;font-size:14px;color:var(--mute)}
+.fig{position:relative;height:250px}
+.row{display:grid;grid-template-columns:7.5em minmax(0,1fr) 4.2em;align-items:center;gap:10px;min-height:44px}
+.row label{font-size:15px}
+.row output{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap;color:var(--mute);font-size:14px}
+input[type=range]{width:100%;height:44px;accent-color:var(--acc);background:none}
+.tog{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px;cursor:pointer}
+.tog input{width:22px;height:22px;accent-color:var(--acc)}
+.note{font-size:13px;color:var(--mute);padding:0 max(4vw,16px) 26px}
+@media(max-width:980px){.grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.grid .card:first-child{grid-column:1/-1}}
+@media(max-width:600px){.grid{grid-template-columns:minmax(0,1fr)}.stage{height:62vw;min-height:230px}.scenes button{padding:0 14px}}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Your bias light, finished</h1>
+    <p>27" monitor, WS2812B at 60 LEDs/m on the back, WLED on the NodeMCU, HyperHDR sampling the screen edges. Every pool of light on the wall is one LED.</p>
+  </div>
+  <div class="stats">
+    <div>LEDs<b id="sN">106</b></div>
+    <div>Strip<b id="sL">1.77 m</b></div>
+    <div id="sIw">Est. draw<b id="sI">0.0 A</b></div>
+  </div>
+</header>
+<div class="stage" id="stage"><canvas id="cv" aria-label="Animated view of a monitor in a dark room with LED backlight glowing on the wall"></canvas></div>
+<div class="scenes" id="scenes" role="group" aria-label="Screen content"></div>
+<div class="grid">
+  <section class="card">
+    <h2>Controls</h2>
+    <div class="row"><label for="bri">Brightness</label><input type="range" id="bri" min="0" max="255" value="170"><output id="oBri">170</output></div>
+    <div class="row"><label for="dist">Gap to wall</label><input type="range" id="dist" min="3" max="30" value="10"><output id="oDist">10 cm</output></div>
+    <div class="row"><label for="smo">Smoothing</label><input type="range" id="smo" min="0" max="600" step="10" value="150"><output id="oSmo">150 ms</output></div>
+    <label class="tog"><input type="checkbox" id="sync" checked> Screen sync (off = static warm white)</label>
+    <label class="tog"><input type="checkbox" id="gap" checked> Leave a gap at the bottom for the stand</label>
+    <label class="tog"><input type="checkbox" id="marks" checked> Mark each LED's position</label>
+    <button class="btn" id="pause" type="button">Pause</button>
+    <p>Brightness is WLED's 0–255 scale. Draw assumes about 20 mA per channel at full; WLED's limiter is set to 3.5 A, so it dims everything evenly above that.</p>
+  </section>
+  <section class="card">
+    <h2>Side view</h2>
+    <div class="fig"><canvas id="side" aria-label="Side view of monitor, strip and wall"></canvas></div>
+    <p>Closer to the wall gives tighter, more separate pools of light; farther blends them into a soft halo but a dimmer one.</p>
+  </section>
+  <section class="card">
+    <h2>Strip map, seen from the front</h2>
+    <div class="fig"><canvas id="map" aria-label="Map of LED order around the monitor"></canvas></div>
+    <p id="mapNote">LED 0 starts at the bottom-left corner and runs clockwise. Match this in HyperHDR's LED layout.</p>
+  </section>
+</div>
+<p class="note">Simulation only: colours and glow are approximations. Sizes use a 27" 16:9 panel (598 × 336 mm), 16.7 mm LED pitch, 34 LEDs top and bottom, 19 per side.</p>
+<script>
+{
+const $=id=>document.getElementById(id);
+const PITCH=1000/60, TOP=34, SIDE=19, GAPN=8;
+const MON={w:615,h:362,bezel:9,chin:17};
+const RW=TOP*PITCH, RH=SIDE*PITCH;
+const st={scene:0,bri:170,dist:100,smooth:150,sync:true,gap:true,marks:true,paused:false,t:0};
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+if(reduce) st.paused=true;
+
+// ---------- LED layout (front view, clockwise from bottom-left) ----------
+let leds=[];
+function layout(){
+  leds=[];
+  const L=-RW/2,R=RW/2,T=-RH/2,B=RH/2;
+  for(let i=0;i<SIDE;i++) leds.push({x:L,y:B-(i+.5)*PITCH,nx:-1,ny:0,e:'l'});
+  for(let i=0;i<TOP;i++) leds.push({x:L+(i+.5)*PITCH,y:T,nx:0,ny:-1,e:'t'});
+  for(let i=0;i<SIDE;i++) leds.push({x:R,y:T+(i+.5)*PITCH,nx:1,ny:0,e:'r'});
+  for(let i=0;i<TOP;i++){
+    const mid=(TOP-1)/2-i; if(st.gap&&Math.abs(mid)<GAPN/2) continue;
+    leds.push({x:R-(i+.5)*PITCH,y:B,nx:0,ny:1,e:'b'});
+  }
+  for(const d of leds){d.c=[0,0,0];d.o=[0,0,0];}
+  $('sN').textContent=leds.length;
+  $('sL').textContent=(leds.length*PITCH/1000).toFixed(2)+' m';
+  $('mapNote').textContent=st.gap
+    ? `LED 0 starts at the bottom-left corner and runs clockwise, crosses the stand gap on a wire, and ends at LED ${leds.length-1} back beside the start. The gap skips ${GAPN} LEDs, so cut the bottom into two runs of ${(TOP-GAPN)/2} and bridge them with wire.`
+    : `LED 0 starts at the bottom-left corner and runs clockwise around all four sides back to LED ${leds.length-1}. Match this in HyperHDR's LED layout.`;
+}
+
+// ---------- screen scenes (drawn at 320x180) ----------
+const SW=320,SH=180;
+const scr=document.createElement('canvas');scr.width=SW;scr.height=SH;
+const sx=scr.getContext('2d');
+const smp=document.createElement('canvas');smp.width=48;smp.height=27;
+const smx=smp.getContext('2d',{willReadFrequently:true});
+let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
+const stars=Array.from({length:70},()=>[rnd()*SW,rnd()*110,rnd()]);
+const wins=Array.from({length:60},()=>[rnd(),rnd(),rnd()]);
+const scenes=[
+ {n:'Synthwave drive',f(c,t){
+   let g=c.createLinearGradient(0,0,0,110);g.addColorStop(0,'#14022e');g.addColorStop(.6,'#7a1a6e');g.addColorStop(1,'#ff6a5a');
+   c.fillStyle=g;c.fillRect(0,0,SW,110);
+   g=c.createLinearGradient(0,50,0,110);g.addColorStop(0,'#ffe259');g.addColorStop(1,'#ff2e83');
+   c.fillStyle=g;c.beginPath();c.arc(160,100,48,0,Math.PI*2);c.fill();
+   c.fillStyle='#8a1f6a';for(let i=0;i<6;i++)c.fillRect(100,78+i*6+((t*8)%6),120,1.2+i*.5);
+   c.fillStyle='#2a0838';c.beginPath();c.moveTo(0,110);for(let x=0;x<=SW;x+=20)c.lineTo(x,88+Math.sin(x*.07)*10+Math.sin(x*.023)*8);c.lineTo(SW,110);c.fill();
+   c.fillStyle='#0d0118';c.fillRect(0,110,SW,70);
+   c.strokeStyle='#ff2fd0';c.lineWidth=1;
+   for(let k=0;k<10;k++){const p=((k+(t*1.2)%1)/10)**2;const y=110+p*70;c.globalAlpha=.3+p*.7;c.beginPath();c.moveTo(0,y);c.lineTo(SW,y);c.stroke();}
+   c.globalAlpha=1;for(let k=-12;k<=12;k++){c.beginPath();c.moveTo(160,110);c.lineTo(160+k*45,180);c.stroke();}
+   c.fillStyle='#ff2040';c.fillRect(132,160,12,4);c.fillRect(176,160,12,4);
+ }},
+ {n:'Night chase',f(c,t){
+   c.fillStyle='#04060d';c.fillRect(0,0,SW,SH);
+   for(let i=0;i<14;i++){const w=26,x=((i*w*1.1-t*30)%(SW+60)+SW+60)%(SW+60)-40,h=50+((i*37)%60);
+     c.fillStyle='#0b1020';c.fillRect(x,130-h,w,h);
+     for(let j=0;j<8;j++){const q=wins[(i*8+j)%60];if(q[2]>.55){c.fillStyle=q[2]>.85?'#ffd27a':'#30405c';c.fillRect(x+3+(j%3)*7,134-h+Math.floor(j/3)*11,4,5);}}}
+   c.fillStyle='#10131b';c.fillRect(0,130,SW,50);
+   c.fillStyle='#e8d070';for(let i=0;i<8;i++){const x=((i*50-t*160)%SW+SW)%SW;c.fillRect(x,154,22,2);}
+   const ph=Math.floor(t*5)%2,k=.6+.4*Math.sin(t*31);
+   c.globalCompositeOperation='lighter';
+   let g=c.createRadialGradient(ph?280:40,80,5,ph?280:40,80,190);
+   g.addColorStop(0,ph?`rgba(40,80,255,${k})`:`rgba(255,20,30,${k})`);g.addColorStop(1,'rgba(0,0,0,0)');
+   c.fillStyle=g;c.fillRect(0,0,SW,SH);c.globalCompositeOperation='source-over';
+ }},
+ {n:'Aurora',f(c,t){
+   let g=c.createLinearGradient(0,0,0,SH);g.addColorStop(0,'#020714');g.addColorStop(1,'#0a2240');c.fillStyle=g;c.fillRect(0,0,SW,SH);
+   for(const s of stars){c.fillStyle=`rgba(255,255,255,${.3+.5*Math.abs(Math.sin(t*2+s[2]*9))})`;c.fillRect(s[0],s[1],1,1);}
+   c.globalCompositeOperation='lighter';
+   const cols=[[40,255,140],[60,200,255],[190,70,255]];
+   for(let b=0;b<3;b++)for(let x=0;x<SW;x+=3){
+     const y=30+b*14+18*Math.sin(x*.025+t*.5+b*1.7)+8*Math.sin(x*.07-t*.9);
+     const a=.22*(.5+.5*Math.sin(x*.04+t*.7+b));const cc=cols[b];
+     g=c.createLinearGradient(0,y,0,y+70);g.addColorStop(0,`rgba(${cc},${a})`);g.addColorStop(1,'rgba(0,0,0,0)');
+     c.fillStyle=g;c.fillRect(x,y,3,70);}
+   c.globalCompositeOperation='source-over';
+   c.fillStyle='#c9d8ee';c.fillRect(0,150,SW,30);
+   c.fillStyle='#03060c';for(let i=0;i<16;i++){const x=i*21+5,h=18+(i*13)%22;c.beginPath();c.moveTo(x,152);c.lineTo(x+6,152-h);c.lineTo(x+12,152);c.fill();}
+ }},
+ {n:'Campfire',f(c,t){
+   c.fillStyle='#070302';c.fillRect(0,0,SW,SH);
+   c.globalCompositeOperation='lighter';
+   for(let i=0;i<26;i++){const ph=(t*1.6+i*.37)%1,x=160+Math.sin(i*2.1+t*3)*24*(1-ph),y=150-ph*95,r=(1-ph)*32+6;
+     const g=c.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,`rgba(255,${190-ph*120|0},60,${.35*(1-ph)})`);g.addColorStop(1,'rgba(0,0,0,0)');c.fillStyle=g;c.fillRect(x-r,y-r,r*2,r*2);}
+   const k=.5+.25*Math.sin(t*9)+.15*Math.sin(t*23);const g=c.createRadialGradient(160,150,10,160,150,230);
+   g.addColorStop(0,`rgba(255,110,20,${k*.6})`);g.addColorStop(1,'rgba(0,0,0,0)');c.fillStyle=g;c.fillRect(0,0,SW,SH);
+   c.globalCompositeOperation='source-over';c.fillStyle='#1a0d07';c.fillRect(120,160,80,8);
+ }},
+ {n:'Desktop work',f(c,t){
+   let g=c.createLinearGradient(0,0,SW,SH);g.addColorStop(0,'#1d4e6b');g.addColorStop(1,'#3a7d74');c.fillStyle=g;c.fillRect(0,0,SW,SH);
+   c.fillStyle='#1e1f24';c.fillRect(12,14,170,140);c.fillStyle='#2b2d34';c.fillRect(12,14,170,9);
+   const cc=['#7aa2f7','#c3e88d','#f78c6c','#c792ea','#89ddff'];
+   for(let i=0;i<14;i++){c.fillStyle=cc[i%5];c.fillRect(20+(i%4)*8,28+i*9,40+((i*29)%90),3);}
+   c.fillStyle='#f4f5f7';c.fillRect(150,30,158,128);c.fillStyle='#dfe2e8';c.fillRect(150,30,158,10);
+   c.fillStyle='#cfd5df';for(let i=0;i<7;i++)c.fillRect(160,50+i*14,120-(i%3)*25,5);
+   c.fillStyle='#e04f2f';c.fillRect(250,50,48,34);
+   c.fillStyle='#14161c';c.fillRect(0,168,SW,12);
+   const mx=200+60*Math.sin(t*.6),my=100+30*Math.sin(t*.9);c.fillStyle='#fff';c.beginPath();c.moveTo(mx,my);c.lineTo(mx,my+9);c.lineTo(mx+6,my+6);c.fill();
+ }},
+ {n:'Rainbow test',f(c,t){
+   if(c.createConicGradient){const g=c.createConicGradient(t*.8,160,90);for(let i=0;i<=6;i++)g.addColorStop(i/6,`hsl(${i*60},100%,50%)`);c.fillStyle=g;}
+   else c.fillStyle=`hsl(${t*60%360},100%,50%)`;
+   c.fillRect(0,0,SW,SH);c.fillStyle='rgba(0,0,0,.55)';c.fillRect(70,50,180,80);
+   c.fillStyle='#fff';c.font='600 16px sans-serif';c.textAlign='center';c.fillText('HyperHDR calibration',160,95);
+ }}
+];
+$('scenes').innerHTML=scenes.map((s,i)=>`<button type="button" data-i="${i}" aria-pressed="${i===st.scene}">${s.n}</button>`).join('');
+$('scenes').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;st.scene=+b.dataset.i;
+  for(const x of $('scenes').children)x.setAttribute('aria-pressed',x===b);});
+
+// ---------- sampling (HyperHDR-style edge blocks) ----------
+let current=0,ablScale=1;
+function sample(dt){
+  smx.drawImage(scr,0,0,48,27);
+  const px=smx.getImageData(0,0,48,27).data, D=4;
+  const a=st.smooth?1-Math.exp(-dt*1000/st.smooth):1;
+  let mA=0;
+  for(const d of leds){
+    let tgt;
+    if(!st.sync) tgt=[255,170,95];
+    else{
+      const u=(d.x+RW/2)/RW, v=(d.y+RH/2)/RH;
+      let x0,x1,y0,y1;
+      if(d.e==='t'||d.e==='b'){x0=Math.floor(u*48-.75);x1=x0+2;y0=d.e==='t'?0:27-D;y1=y0+D;}
+      else{y0=Math.floor(v*27-.75);y1=y0+2;x0=d.e==='l'?0:48-D;x1=x0+D;}
+      x0=Math.max(0,x0);y0=Math.max(0,y0);x1=Math.min(48,x1);y1=Math.min(27,y1);
+      let r=0,g=0,b=0,n=0;
+      for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){const k=(y*48+x)*4;r+=px[k];g+=px[k+1];b+=px[k+2];n++;}
+      tgt=[r/n,g/n,b/n];
+    }
+    for(let k=0;k<3;k++){d.c[k]+=(tgt[k]-d.c[k])*a;d.o[k]=d.c[k]*st.bri/255;}
+    mA+=(d.o[0]+d.o[1]+d.o[2])/255*20+1;
+  }
+  mA+=80; // ESP8266
+  ablScale=mA>3500?3500/mA:1;
+  current=Math.min(mA,3500);
+  for(const d of leds)for(let k=0;k<3;k++)d.o[k]*=ablScale;
+  $('sI').textContent=(current/1000).toFixed(2)+' A';
+  $('sIw').classList.toggle('warn',ablScale<1);
+  $('sIw').title=ablScale<1?'WLED current limiter is dimming the strip':'';
+}
+
+// ---------- main stage ----------
+const cv=$('cv'),cx=cv.getContext('2d');
+const glow=document.createElement('canvas'),gx=glow.getContext('2d');
+let W=0,H=0,S=1,MX=0,MY=0,deskY=0;
+const GD=2;
+function fit(){
+  const dpr=Math.min(devicePixelRatio||1,2),r=cv.getBoundingClientRect();
+  W=cv.width=Math.round(r.width*dpr);H=cv.height=Math.round(r.height*dpr);
+  glow.width=Math.ceil(W/GD);glow.height=Math.ceil(H/GD);
+  S=Math.min(.44*W/MON.w,.5*H/MON.h);
+  deskY=H*.86;MX=W/2;MY=deskY-(110+MON.h/2)*S;
+}
+const rgba=(c,a)=>`rgba(${c[0]|0},${c[1]|0},${c[2]|0},${a})`;
+function drawGlow(){
+  const k=S/GD,d=st.dist;
+  gx.globalCompositeOperation='source-over';gx.clearRect(0,0,glow.width,glow.height);
+  gx.globalCompositeOperation='lighter';
+  const R=(1.25*d+70)*k,r2=(.3*d+14)*k;
+  for(const L of leds){
+    const c=L.o;if(c[0]+c[1]+c[2]<2)continue;
+    // broad cone from the LED
+    let x=(MX+(L.x+L.nx*.25*d)*S)/GD,y=(MY+(L.y+L.ny*.25*d)*S)/GD;
+    let g=gx.createRadialGradient(x,y,0,x,y,R);
+    g.addColorStop(0,rgba(c,.24));g.addColorStop(.45,rgba(c,.09));g.addColorStop(1,rgba(c,0));
+    gx.fillStyle=g;gx.fillRect(x-R,y-R,R*2,R*2);
+    // hot spot just past the bezel: this is what makes single LEDs visible
+    const ex=L.nx?L.nx*MON.w/2:L.x,ey=L.ny?L.ny*MON.h/2:L.y;
+    x=(MX+(ex+L.nx*(.15*d+4))*S)/GD;y=(MY+(ey+L.ny*(.15*d+4))*S)/GD;
+    g=gx.createRadialGradient(x,y,0,x,y,r2);
+    g.addColorStop(0,rgba(c,.7*Math.min(1,60/d)));g.addColorStop(1,rgba(c,0));
+    gx.fillStyle=g;gx.fillRect(x-r2,y-r2,r2*2,r2*2);
+  }
+}
+function rr(c,x,y,w,h,r){c.beginPath();c.roundRect?c.roundRect(x,y,w,h,r):c.rect(x,y,w,h);}
+function drawStage(){
+  const c=cx;
+  c.globalCompositeOperation='source-over';
+  let g=c.createLinearGradient(0,0,0,deskY);g.addColorStop(0,'#0a0b10');g.addColorStop(1,'#121319');
+  c.fillStyle=g;c.fillRect(0,0,W,H);
+  c.globalCompositeOperation='lighter';c.drawImage(glow,0,0,W,H);
+  c.globalCompositeOperation='source-over';
+  // desk
+  g=c.createLinearGradient(0,deskY,0,H);g.addColorStop(0,'#2a211b');g.addColorStop(1,'#120e0b');
+  c.fillStyle=g;c.fillRect(0,deskY,W,H-deskY);
+  c.save();c.beginPath();c.rect(0,deskY,W,H-deskY);c.clip();
+  c.globalAlpha=.35;c.globalCompositeOperation='lighter';
+  c.translate(0,deskY*2);c.scale(1,-1);c.drawImage(glow,0,0,W,H);c.restore();
+  c.fillStyle='rgba(255,255,255,.06)';c.fillRect(0,deskY,W,Math.max(1,S*2));
+  // screen spill on desk
+  const avg=[0,0,0];for(const L of leds)for(let k=0;k<3;k++)avg[k]+=L.c[k]/leds.length;
+  c.globalCompositeOperation='lighter';
+  g=c.createRadialGradient(MX,deskY,0,MX,deskY,MON.w*.8*S);g.addColorStop(0,rgba(avg,.12));g.addColorStop(1,rgba(avg,0));
+  c.fillStyle=g;c.fillRect(0,deskY,W,H-deskY);c.globalCompositeOperation='source-over';
+  // stand
+  const nw=70*S,top=MY+MON.h/2*S-20*S;
+  g=c.createLinearGradient(MX-nw/2,0,MX+nw/2,0);g.addColorStop(0,'#16171c');g.addColorStop(.5,'#2a2c33');g.addColorStop(1,'#111216');
+  c.fillStyle=g;c.fillRect(MX-nw/2,top,nw,deskY-top);
+  c.fillStyle='#1c1d22';rr(c,MX-130*S,deskY-8*S,260*S,10*S,4*S);c.fill();
+  c.fillStyle='rgba(0,0,0,.5)';c.fillRect(MX-140*S,deskY+2*S,280*S,5*S);
+  // monitor
+  const mw=MON.w*S,mh=MON.h*S,mx=MX-mw/2,my=MY-mh/2;
+  c.fillStyle='#08090b';rr(c,mx,my,mw,mh,5*S);c.fill();
+  c.strokeStyle='rgba(255,255,255,.09)';c.lineWidth=Math.max(1,S);c.stroke();
+  const bz=MON.bezel*S,sw=mw-2*bz,sh=mh-bz-MON.chin*S;
+  c.imageSmoothingEnabled=true;c.drawImage(scr,mx+bz,my+bz,sw,sh);
+  g=c.createLinearGradient(mx,my,mx+mw*.6,my+mh);g.addColorStop(0,'rgba(255,255,255,.05)');g.addColorStop(.5,'rgba(255,255,255,0)');
+  c.fillStyle=g;c.fillRect(mx+bz,my+bz,sw,sh);
+  c.fillStyle='rgba(255,255,255,.18)';c.fillRect(MX-6*S,my+mh-MON.chin*S/2-1*S,12*S,2*S);
+  // LED markers
+  if(st.marks){
+    const z=Math.max(3,5*S),off=Math.max(6,10*S);
+    for(const L of leds){
+      const ex=L.nx?L.nx*MON.w/2:L.x,ey=L.ny?L.ny*MON.h/2:L.y;
+      const x=MX+ex*S+L.nx*off,y=MY+ey*S+L.ny*off,o=L.o,m=Math.max(o[0],o[1],o[2],1),f=Math.min(1,.35+m/180);
+      c.fillStyle=rgba([o[0]/m*255*f,o[1]/m*255*f,o[2]/m*255*f],m<3?.25:1);
+      c.fillRect(x-z/2,y-z/2,z,z);c.strokeStyle='rgba(0,0,0,.55)';c.lineWidth=1;c.strokeRect(x-z/2,y-z/2,z,z);
+    }
+  }
+  g=c.createRadialGradient(W/2,H*.45,Math.min(W,H)*.4,W/2,H*.45,Math.max(W,H)*.8);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(1,'rgba(0,0,0,.55)');
+  c.fillStyle=g;c.fillRect(0,0,W,H);
+}
+
+// ---------- side view ----------
+const sv=$('side'),sc=sv.getContext('2d');
+function drawSide(){
+  const dpr=Math.min(devicePixelRatio||1,2),r=sv.getBoundingClientRect(),w=sv.width=Math.round(r.width*dpr),h=sv.height=Math.round(r.height*dpr),c=sc;
+  c.fillStyle='#13151c';c.fillRect(0,0,w,h);
+  const k=Math.min((w-40*dpr)/(300+50),(h-30*dpr)/(MON.h+130)),wx=26*dpr,dy=h-18*dpr;
+  const back=wx+st.dist*k,front=back+52*k,cyM=dy-(110+MON.h/2)*k,ly=cyM;
+  const top=leds.find(L=>L.e==='t'&&L.x>0)||leds[0],col=top.o;
+  // wall
+  c.fillStyle='#1d2029';c.fillRect(0,0,wx,dy);
+  c.fillStyle='#262a36';c.fillRect(0,dy,w,2*dpr);
+  // light cones (top and bottom strip)
+  for(const yy of [cyM-RH/2*k,cyM+RH/2*k]){
+    const g=c.createLinearGradient(back,0,wx,0);g.addColorStop(0,rgba(col,.9));g.addColorStop(1,rgba(col,.25));
+    c.fillStyle=g;c.beginPath();c.moveTo(back,yy);c.lineTo(wx,yy-st.dist*1.7*k);c.lineTo(wx,yy+st.dist*1.7*k);c.closePath();c.fill();
+    c.fillStyle=rgba(col,1);c.fillRect(wx-3*dpr,yy-st.dist*1.2*k,3*dpr,st.dist*2.4*k);
+  }
+  // monitor profile: thin panel + rear housing
+  c.fillStyle='#2b2e38';
+  c.beginPath();c.moveTo(front-8*k,cyM-MON.h/2*k);c.lineTo(front,cyM-MON.h/2*k);c.lineTo(front,cyM+MON.h/2*k);c.lineTo(front-8*k,cyM+MON.h/2*k);
+  c.lineTo(back,cyM+RH/2*k+14*k);c.lineTo(back,cyM-RH/2*k-14*k);c.closePath();c.fill();
+  c.fillStyle='#e9ebf2';c.fillRect(front-2*k,cyM-MON.h/2*k,2*k,MON.h*k);
+  // strip
+  c.fillStyle='#f2f2f2';for(const yy of [cyM-RH/2*k,cyM+RH/2*k])c.fillRect(back-3*dpr,yy-3*dpr,3*dpr,6*dpr);
+  // stand
+  c.fillStyle='#3a3e4a';c.fillRect(back+10*k,cyM+40*k,12*k,dy-cyM-40*k);c.fillRect(back-40*k,dy-6*k,200*k,6*k);
+  // labels
+  c.font=`${13*dpr}px Inter,sans-serif`;c.fillStyle='#9aa0b2';
+  c.save();c.translate(15*dpr,dy/2);c.rotate(-Math.PI/2);c.textAlign='center';c.fillText('Wall',0,0);c.restore();
+  c.textAlign='left';c.fillStyle='#e9ebf2';
+  c.fillText(`${st.dist/10} cm`,wx+4*dpr,cyM+4*dpr);
+  c.fillStyle='#9aa0b2';c.fillText('Strip on the back',front+10*dpr,cyM-RH/2*k+4*dpr);c.fillText('Screen faces you',front+10*dpr,cyM+RH/2*k+4*dpr);
+}
+
+// ---------- strip map ----------
+const mv=$('map'),mc=mv.getContext('2d');
+function drawMap(){
+  const dpr=Math.min(devicePixelRatio||1,2),r=mv.getBoundingClientRect(),w=mv.width=Math.round(r.width*dpr),h=mv.height=Math.round(r.height*dpr),c=mc;
+  c.fillStyle='#13151c';c.fillRect(0,0,w,h);
+  const k=Math.min((w-50*dpr)/MON.w,(h-50*dpr)/MON.h),ox=w/2,oy=h/2;
+  c.strokeStyle='#262a36';c.lineWidth=2*dpr;c.strokeRect(ox-MON.w/2*k,oy-MON.h/2*k,MON.w*k,MON.h*k);
+  const z=Math.max(3*dpr,PITCH*k*.62);
+  leds.forEach((L,i)=>{
+    const o=L.o,m=Math.max(o[0],o[1],o[2],1),f=Math.min(1,.35+m/180);
+    c.fillStyle=rgba([o[0]/m*255*f,o[1]/m*255*f,o[2]/m*255*f],1);
+    c.fillRect(ox+L.x*k-z/2,oy+L.y*k-z/2,z,z);
+  });
+  c.font=`600 ${13*dpr}px Inter,sans-serif`;c.fillStyle='#e9ebf2';c.textAlign='center';
+  const f=leds[0],la=leds[leds.length-1];
+  c.fillText('DIN → 0',ox+f.x*k+4*dpr,oy+f.y*k+22*dpr);
+  c.textAlign='left';c.fillText(String(leds.length-1),ox+la.x*k+z,oy+la.y*k-8*dpr);c.textAlign='center';
+  c.fillStyle='#9aa0b2';c.font=`${13*dpr}px Inter,sans-serif`;
+  c.fillText(`top ${TOP}`,ox,oy-RH/2*k+22*dpr);
+  c.fillText(st.gap?`bottom ${(TOP-GAPN)/2} + ${(TOP-GAPN)/2}`:`bottom ${TOP}`,ox,oy+RH/2*k-12*dpr);
+  c.fillText(`${SIDE} per side`,ox,oy+5*dpr);
+  // direction arrow on the left side
+  c.strokeStyle='#3d6bff';c.lineWidth=2*dpr;const ax=ox-RW/2*k+16*dpr;
+  c.beginPath();c.moveTo(ax,oy+30*k);c.lineTo(ax,oy-30*k);c.lineTo(ax-5*dpr,oy-30*k+8*dpr);c.moveTo(ax,oy-30*k);c.lineTo(ax+5*dpr,oy-30*k+8*dpr);c.stroke();
+}
+
+// ---------- controls ----------
+const bind=(id,fn)=>$(id).addEventListener('input',e=>fn(e.target));
+bind('bri',e=>{st.bri=+e.value;$('oBri').textContent=e.value;});
+bind('dist',e=>{st.dist=+e.value*10;$('oDist').textContent=e.value+' cm';});
+bind('smo',e=>{st.smooth=+e.value;$('oSmo').textContent=e.value+' ms';});
+$('sync').addEventListener('change',e=>st.sync=e.target.checked);
+$('gap').addEventListener('change',e=>{st.gap=e.target.checked;layout();});
+$('marks').addEventListener('change',e=>st.marks=e.target.checked);
+$('pause').addEventListener('click',()=>{st.paused=!st.paused;$('pause').textContent=st.paused?'Play':'Pause';});
+if(st.paused)$('pause').textContent='Play';
+
+layout();fit();
+const ro=new ResizeObserver(fit);ro.observe(cv);
+let last=performance.now(),first=true;
+function frame(now){
+  const dt=Math.min(.1,(now-last)/1000);last=now;
+  if(!st.paused)st.t+=dt;sx.globalCompositeOperation='source-over';sx.globalAlpha=1;scenes[st.scene].f(sx,st.t);
+  sample(first?1:dt);first=false;
+  drawGlow();drawStage();drawSide();drawMap();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
